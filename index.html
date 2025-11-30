@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Zama Sleep Optimizer</title>
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@fhevm/fhevmjs@latest/dist/fhevm.min.js"></script>
+  <script type="module" src="https://cdn.jsdelivr.net/npm/ethers@6/dist/ethers.umd.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;700;900&display=swap');
+    :root {
+      --bg: #000000;
+      --card: #111111;
+      --yellow: #FFD60A;
+      --white: #FFFFFF;
+    }
+    body {
+      margin: 0; padding: 0; font-family: 'Inter', sans-serif;
+      background: var(--bg); color: var(--white); min-height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .container { width: 92%; max-width: 420px; text-align: center; }
+    h1 {
+      font-size: 2.4rem; font-weight: 900; margin: 0;
+      background: linear-gradient(90deg, #FFD60A, #FFC300);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .tagline { color: #999; margin: 8px 0 30px; }
+    .card {
+      background: var(--card); border: 2px solid #333;
+      border-radius: 20px; padding: 2rem; box-shadow: 0 10px 30px rgba(255,214,10,0.1);
+    }
+    input, button {
+      width: 100%; padding: 16px; margin: 12px 0;
+      border-radius: 12px; border: none; font-size: 1.1rem; font-weight: 600;
+    }
+    input { background: #222; color: white; }
+    button {
+      background: var(--yellow); color: black;
+      cursor: pointer; transition: 0.2s;
+    }
+    button:hover { transform: scale(1.02); }
+    .status { margin-top: 16px; font-size: 0.95rem; color: #aaa; }
+    .suggestion { margin: 20px 0; font-size: 1.3rem; font-weight: 700; color: var(--yellow); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>ZAMA SLEEP</h1>
+    <p class="tagline">Private sleep tracking with Fully Homomorphic Encryption</p>
+
+    <div class="card">
+      <button id="connect">Connect Wallet</button>
+      <div id="account" class="status"></div>
+
+      <div id="form" style="display:none">
+        <input type="number" id="hours" placeholder="Hours slept (e.g. 7.5)" step="0.1"/>
+        <input type="number" id="quality" placeholder="Quality 1–10" min="1" max="10"/>
+        <button id="submit">Encrypt & Get AI Advice</button>
+        <div id="status" class="status">Ready</div>
+        <div id="suggestion" class="suggestion"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    const CONTRACT_ADDRESS = "REPLACE_WITH_YOUR_DEPLOYED_ADDRESS";
+    const ABI = [{"inputs":[...]}]; // ← will give you exact one after deploy
+
+    let provider, signer, contract, account;
+
+    document.getElementById("connect").onclick = async () => {
+      if (!window.ethereum) return alert("Install MetaMask!");
+      provider = new ethers.BrowserProvider(window.ethereum);
+      await provider.send("eth_requestAccounts", []);
+      signer = await provider.getSigner();
+      account = await signer.getAddress();
+      document.getElementById("account").innerText = "Connected: " + account.slice(0,10)+"...";
+      document.getElementById("connect").style.display = "none";
+      document.getElementById("form").style.display = "block";
+      contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+    };
+
+    document.getElementById("submit").onclick = async () => {
+      const hours = parseFloat(document.getElementById("hours").value);
+      const quality = parseInt(document.getElementById("quality").value);
+      if (!hours || !quality) return alert("Fill both!");
+
+      document.getElementById("status").innerText = "Encrypting with Zama FHE...";
+      const instance = await fhevm.createInstance({ network: "sepolia" });
+      const encHours = await instance.encrypt8(Math.floor(hours * 2));
+      const encQuality = await instance.encrypt8(quality * 10);
+
+      const tx = await contract.logSleep(
+        encHours.handle, encQuality.handle, encHours.inputProof,
+        { gasLimit: 5_000_000 }
+      );
+
+      document.getElementById("status").innerText = "AI analyzing encrypted data...";
+      const receipt = await tx.wait();
+      const event = receipt.logs.find(l => l.fragment?.name === "SleepLogged");
+      const recommendation = event ? event.args.recommendation : "Perfect sleep!";
+
+      document.getElementById("suggestion").innerText = recommendation;
+      document.getElementById("status").innerText = "Done — fully private!";
+    };
+  </script>
+</body>
+</html>
